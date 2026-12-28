@@ -52,7 +52,7 @@ app.post('/api/retailers/login', async (req, res) => {
     }
     const user = result.rows[0];
     if (user.status !== 'APPROVED') {
-      return res.status(403).json({ success: false, error: तुमचे अकाउंट सध्या ${user.status} आहे. });
+      return res.status(403).json({ success: false, error: 'तुमचे अकाउंट सध्या ' + user.status + ' आहे.' });
     }
     res.json({ success: true, retailer: user });
   } catch (err) {
