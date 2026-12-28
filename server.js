@@ -167,17 +167,51 @@ app.post('/api/orders', async (req, res) => {
     if (Array.isArray(items) && items.length > 0) {
       for (const item of items) {
         const qty = Number(item.qty) || 1;
+        const rate = Number(item.ptr || item.rate) || 0;
+        const freeQty = Number(item.free_qty) || 0;
+        const gstPercent = Number(item.gst_percent) || 12;
+        const discPercent = Number(item.discount_percent) || 0;
+        const gross = qty * rate;
+        const discAmount = item.discount_amount !== undefined
+          ? Number(item.discount_amount)
+          : Number((gross * (discPercent / 100)).toFixed(2));
+        const taxable = Math.max(gross - discAmount, 0);
+        const amount = Number((taxable + (taxable * gstPercent / 100)).toFixed(2));
+
         await pool.query(
-          'INSERT INTO order_items (order_id, product_id, qty, rate) VALUES ($1, $2, $3, $4)',
-          [order.id, item.id || null, qty, item.ptr || 0]
+          `INSERT INTO order_items (
+            order_id, product_id, hsn_code, mfg, medicine_name, pkg,
+            batch_no, expiry_date, mrp, qty, free_qty, rate,
+            gst_percent, discount_percent, discount_amount, amount
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          [
+            order.id,
+            item.id || null,
+            item.hsn_code || '3004',
+            item.company || item.mfg || '',
+            item.name || item.medicine_name || 'Product',
+            item.packing || item.pkg || '',
+            item.batch_no || '',
+            item.expiry_date || '',
+            Number(item.mrp) || 0,
+            qty,
+            freeQty,
+            rate,
+            gstPercent,
+            discPercent,
+            discAmount,
+            amount
+          ]
         );
+
+        // ऑर्डर झाल्यावर products मधून स्टॉक आपोआप कमी कर
         if (item.id) {
           await pool.query(
             `UPDATE products
              SET stock = GREATEST(COALESCE(stock, 0) - $1, 0),
                  stock_status = CASE WHEN GREATEST(COALESCE(stock, 0) - $1, 0) = 0 THEN 'Out of Stock' ELSE 'In Stock' END
              WHERE id = $2`,
-            [qty, item.id]
+            [qty + freeQty, item.id]
           );
         }
       }
@@ -204,12 +238,23 @@ app.get('/api/admin/orders', async (req, res) => {
   const distId = req.query.distributor_id;
   try {
     const baseSelect = `
-      SELECT o.*, r.store_name, r.mobile,
+      SELECT o.*, r.store_name, r.mobile, r.gstin AS retailer_gstin,
         COALESCE(
           (SELECT json_agg(json_build_object(
-            'name', COALESCE(p.name, 'Product'),
+            'hsn_code', COALESCE(oi.hsn_code, p.hsn_code, '3004'),
+            'mfg', COALESCE(NULLIF(oi.mfg, ''), p.company, ''),
+            'name', COALESCE(NULLIF(oi.medicine_name, ''), p.name, 'Product'),
+            'pkg', COALESCE(NULLIF(oi.pkg, ''), p.packing, ''),
+            'batch_no', COALESCE(NULLIF(oi.batch_no, ''), p.batch_no, ''),
+            'expiry_date', COALESCE(NULLIF(oi.expiry_date, ''), p.expiry_date, ''),
+            'mrp', COALESCE(NULLIF(oi.mrp, 0), p.mrp, 0),
             'qty', oi.qty,
-            'ptr', oi.rate
+            'free_qty', COALESCE(oi.free_qty, 0),
+            'ptr', oi.rate,
+            'gst_percent', COALESCE(oi.gst_percent, p.gst_percent, 12),
+            'discount_percent', COALESCE(oi.discount_percent, 0),
+            'discount_amount', COALESCE(oi.discount_amount, 0),
+            'amount', COALESCE(oi.amount, 0)
           ))
           FROM order_items oi
           LEFT JOIN products p ON oi.product_id = p.id
