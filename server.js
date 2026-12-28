@@ -64,7 +64,7 @@ app.post('/api/distributors/login', async (req, res) => {
 app.get('/api/distributors/by-code/:code', async (req, res) => {
   try {
     const result = await pool.query(
-      SELECT id, business_name, address, mobile, distributor_code FROM distributors WHERE UPPER(distributor_code) = UPPER($1),
+      "SELECT id, business_name, address, mobile, distributor_code FROM distributors WHERE UPPER(distributor_code) = UPPER($1)",
       [req.params.code]
     );
     if (result.rows.length === 0) {
