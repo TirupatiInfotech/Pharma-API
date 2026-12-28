@@ -142,14 +142,38 @@ app.put('/api/admin/retailers/:id/approve', async (req, res) => {
   }
 });
 
-// Place Order
+// Place Order (with items & payment)
 app.post('/api/orders', async (req, res) => {
-  const { retailer_id, total_amount, distributor_id } = req.body;
+  const { retailer_id, total_amount, distributor_id, payment_method, payment_status, payment_ref, items } = req.body;
   const order_no = 'ORD-' + Date.now();
   try {
-    const q = 'INSERT INTO orders (order_no, retailer_id, total_amount, status, distributor_id) VALUES ($1, $2, $3, $4, $5) RETURNING *';
-    const result = await pool.query(q, [order_no, retailer_id, total_amount, 'PENDING', distributor_id || 1]);
-    res.json({ success: true, order: result.rows[0] });
+    const q = `
+      INSERT INTO orders (order_no, retailer_id, total_amount, status, distributor_id, payment_method, payment_status, payment_ref)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      RETURNING *
+    `;
+    const result = await pool.query(q, [
+      order_no,
+      retailer_id,
+      total_amount,
+      'PENDING',
+      distributor_id || 1,
+      payment_method || 'COD',
+      payment_status || 'UNPAID',
+      payment_ref || null
+    ]);
+    const order = result.rows[0];
+
+    if (Array.isArray(items) && items.length > 0) {
+      for (const item of items) {
+        await pool.query(
+          'INSERT INTO order_items (order_id, product_id, quantity, price) VALUES ($1, $2, $3, $4)',
+          [order.id, item.id || null, item.qty || 1, item.ptr || 0]
+        );
+      }
+    }
+
+    res.json({ success: true, order });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -169,38 +193,25 @@ app.get('/api/orders/retailer/:retailer_id', async (req, res) => {
 app.get('/api/admin/orders', async (req, res) => {
   const distId = req.query.distributor_id;
   try {
-    const q1 = `
+    const baseSelect = `
       SELECT o.*, r.store_name, r.mobile,
         COALESCE(
           (SELECT json_agg(json_build_object(
-            'name', oi.product_name,
+            'name', COALESCE(p.name, 'Product'),
             'qty', oi.quantity,
             'ptr', oi.price
           ))
-          FROM order_items oi WHERE oi.order_id = o.id),
+          FROM order_items oi
+          LEFT JOIN products p ON oi.product_id = p.id
+          WHERE oi.order_id = o.id),
           '[]'
         ) AS items
       FROM orders o
       LEFT JOIN retailers r ON o.retailer_id = r.id
-      WHERE o.distributor_id = $1
-      ORDER BY o.id DESC
     `;
-    const q2 = `
-      SELECT o.*, r.store_name, r.mobile,
-        COALESCE(
-          (SELECT json_agg(json_build_object(
-            'name', oi.product_name,
-            'qty', oi.quantity,
-            'ptr', oi.price
-          ))
-          FROM order_items oi WHERE oi.order_id = o.id),
-          '[]'
-        ) AS items
-      FROM orders o
-      LEFT JOIN retailers r ON o.retailer_id = r.id
-      ORDER BY o.id DESC
-    `;
-    const result = distId ? await pool.query(q1, [distId]) : await pool.query(q2);
+    const result = distId
+      ? await pool.query(baseSelect + ' WHERE o.distributor_id = $1 ORDER BY o.id DESC', [distId])
+      : await pool.query(baseSelect + ' ORDER BY o.id DESC');
     res.json({ success: true, orders: result.rows });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
