@@ -166,10 +166,20 @@ app.post('/api/orders', async (req, res) => {
 
     if (Array.isArray(items) && items.length > 0) {
       for (const item of items) {
+        const qty = Number(item.qty) || 1;
         await pool.query(
           'INSERT INTO order_items (order_id, product_id, qty, rate) VALUES ($1, $2, $3, $4)',
-          [order.id, item.id || null, item.qty || 1, item.ptr || 0]
+          [order.id, item.id || null, qty, item.ptr || 0]
         );
+        if (item.id) {
+          await pool.query(
+            `UPDATE products
+             SET stock = GREATEST(COALESCE(stock, 0) - $1, 0),
+                 stock_status = CASE WHEN GREATEST(COALESCE(stock, 0) - $1, 0) = 0 THEN 'Out of Stock' ELSE 'In Stock' END
+             WHERE id = $2`,
+            [qty, item.id]
+          );
+        }
       }
     }
 
