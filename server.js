@@ -165,12 +165,41 @@ app.get('/api/orders/retailer/:retailer_id', async (req, res) => {
   }
 });
 
-// Get Admin Orders
+// Get Admin Orders (with items)
 app.get('/api/admin/orders', async (req, res) => {
   const distId = req.query.distributor_id;
   try {
-    const q1 = 'SELECT o.*, r.store_name, r.mobile FROM orders o LEFT JOIN retailers r ON o.retailer_id = r.id WHERE o.distributor_id = $1 ORDER BY o.id DESC';
-    const q2 = 'SELECT o.*, r.store_name, r.mobile FROM orders o LEFT JOIN retailers r ON o.retailer_id = r.id ORDER BY o.id DESC';
+    const q1 = `
+      SELECT o.*, r.store_name, r.mobile,
+        COALESCE(
+          (SELECT json_agg(json_build_object(
+            'name', oi.product_name,
+            'qty', oi.quantity,
+            'ptr', oi.price
+          ))
+          FROM order_items oi WHERE oi.order_id = o.id),
+          '[]'
+        ) AS items
+      FROM orders o
+      LEFT JOIN retailers r ON o.retailer_id = r.id
+      WHERE o.distributor_id = $1
+      ORDER BY o.id DESC
+    `;
+    const q2 = `
+      SELECT o.*, r.store_name, r.mobile,
+        COALESCE(
+          (SELECT json_agg(json_build_object(
+            'name', oi.product_name,
+            'qty', oi.quantity,
+            'ptr', oi.price
+          ))
+          FROM order_items oi WHERE oi.order_id = o.id),
+          '[]'
+        ) AS items
+      FROM orders o
+      LEFT JOIN retailers r ON o.retailer_id = r.id
+      ORDER BY o.id DESC
+    `;
     const result = distId ? await pool.query(q1, [distId]) : await pool.query(q2);
     res.json({ success: true, orders: result.rows });
   } catch (err) {
