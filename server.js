@@ -12,43 +12,30 @@ const pool = new Pool({
   ssl: { rejectUnauthorized: false }
 });
 
-// 1. Health Check
 app.get('/', (req, res) => {
   res.json({ status: 'OK', message: 'Multi-Distributor Pharma API is running!' });
 });
 
-// ==========================================
-// DISTRIBUTOR APIs (डिस्ट्रिब्युटरसाठी)
-// ==========================================
-
-// नवीन डिस्ट्रिब्युटर नोंदणी (Register)
+// Distributor Register
 app.post('/api/distributors/register', async (req, res) => {
   const { business_name, owner_name, mobile, address, drug_license_no, distributor_code, password } = req.body;
   try {
-    const result = await pool.query(
-      `INSERT INTO distributors (business_name, owner_name, mobile, address, drug_license_no, distributor_code, password, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE')
-       RETURNING id, business_name, owner_name, mobile, address, drug_license_no, distributor_code, status`,
-      [business_name, owner_name, mobile, address, drug_license_no, distributor_code.toUpperCase(), password]
-    );
+    const q = 'INSERT INTO distributors (business_name, owner_name, mobile, address, drug_license_no, distributor_code, password, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, business_name, owner_name, mobile, address, drug_license_no, distributor_code, status';
+    const result = await pool.query(q, [business_name, owner_name, mobile, address, drug_license_no, distributor_code.toUpperCase(), password, 'ACTIVE']);
     res.json({ success: true, distributor: result.rows[0] });
   } catch (err) {
-    res.status(400).json({ success: false, error: 'हा मोबाईल नंबर किंवा डिस्ट्रिब्युटर कोड आधीच वापरला गेला आहे.' });
+    res.status(400).json({ success: false, error: 'हा मोबाईल किंवा डिस्ट्रिब्युटर कोड आधीच वापरला गेला आहे.' });
   }
 });
 
-// डिस्ट्रिब्युटर लॉगिन
+// Distributor Login
 app.post('/api/distributors/login', async (req, res) => {
   const { login_id, password } = req.body;
   try {
-    const result = await pool.query(
-      `SELECT id, business_name, owner_name, mobile, address, drug_license_no, distributor_code, status
-       FROM distributors
-       WHERE (UPPER(distributor_code) = UPPER($1) OR mobile = $1) AND password = $2`,
-      [login_id, password]
-    );
+    const q = 'SELECT id, business_name, owner_name, mobile, address, drug_license_no, distributor_code, status FROM distributors WHERE (UPPER(distributor_code) = UPPER($1) OR mobile = $1) AND password = $2';
+    const result = await pool.query(q, [login_id, password]);
     if (result.rows.length === 0) {
-      return res.status(401).json({ success: false, error: 'चुकीचा डिस्ट्रिब्युटर कोड/मोबाईल किंवा पासवर्ड!' });
+      return res.status(401).json({ success: false, error: 'चुकीचा कोड/मोबाईल किंवा पासवर्ड!' });
     }
     const dist = result.rows[0];
     if (dist.status !== 'ACTIVE') {
@@ -60,13 +47,11 @@ app.post('/api/distributors/login', async (req, res) => {
   }
 });
 
-// रिटेलर पोर्टलसाठी डिस्ट्रिब्युटरची माहिती मिळवणे (Code ने)
+// Get Distributor by Code
 app.get('/api/distributors/by-code/:code', async (req, res) => {
   try {
-    const result = await pool.query(
-      "SELECT id, business_name, address, mobile, distributor_code FROM distributors WHERE UPPER(distributor_code) = UPPER($1)",
-      [req.params.code]
-    );
+    const q = 'SELECT id, business_name, address, mobile, distributor_code FROM distributors WHERE UPPER(distributor_code) = UPPER($1)';
+    const result = await pool.query(q, [req.params.code]);
     if (result.rows.length === 0) {
       return res.status(404).json({ success: false, error: 'डिस्ट्रिब्युटर सापडला नाही.' });
     }
@@ -76,31 +61,24 @@ app.get('/api/distributors/by-code/:code', async (req, res) => {
   }
 });
 
-// ==========================================
-// RETAILER APIs (मेडिकल स्टोअर्ससाठी)
-// ==========================================
-
+// Retailer Register
 app.post('/api/retailers/register', async (req, res) => {
   const { store_name, owner_name, mobile, drug_license_no, distributor_id } = req.body;
   try {
-    const result = await pool.query(
-      `INSERT INTO retailers (store_name, owner_name, mobile, drug_license_no, status, distributor_id)
-       VALUES ($1, $2, $3, $4, 'PENDING', $5) RETURNING *`,
-      [store_name, owner_name, mobile, drug_license_no, distributor_id || 1]
-    );
+    const q = 'INSERT INTO retailers (store_name, owner_name, mobile, drug_license_no, status, distributor_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *';
+    const result = await pool.query(q, [store_name, owner_name, mobile, drug_license_no, 'PENDING', distributor_id || 1]);
     res.json({ success: true, retailer: result.rows[0] });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
 });
 
+// Retailer Login
 app.post('/api/retailers/login', async (req, res) => {
   const { login_id, password } = req.body;
   try {
-    const result = await pool.query(
-      SELECT * FROM retailers WHERE (retailer_code = $1 OR mobile = $1) AND password = $2,
-      [login_id, password]
-    );
+    const q = 'SELECT * FROM retailers WHERE (retailer_code = $1 OR mobile = $1) AND password = $2';
+    const result = await pool.query(q, [login_id, password]);
     if (result.rows.length === 0) {
       return res.status(401).json({ success: false, error: 'चुकीचा कोड/मोबाईल किंवा पासवर्ड!' });
     }
@@ -114,10 +92,7 @@ app.post('/api/retailers/login', async (req, res) => {
   }
 });
 
-// ==========================================
-// PRODUCTS APIs (औषधे)
-// ==========================================
-
+// Get Products
 app.get('/api/products', async (req, res) => {
   const distId = req.query.distributor_id;
   try {
@@ -130,24 +105,19 @@ app.get('/api/products', async (req, res) => {
   }
 });
 
+// Add Product
 app.post('/api/admin/products', async (req, res) => {
   const { name, company, category, packing, mrp, ptr, scheme, stock_status, distributor_id } = req.body;
   try {
-    const result = await pool.query(
-      `INSERT INTO products (name, company, category, packing, mrp, ptr, scheme, stock_status, distributor_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [name, company, category || 'BRANDED', packing, mrp, ptr, scheme, stock_status || 'IN_STOCK', distributor_id || 1]
-    );
+    const q = 'INSERT INTO products (name, company, category, packing, mrp, ptr, scheme, stock_status, distributor_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *';
+    const result = await pool.query(q, [name, company, category || 'BRANDED', packing, mrp, ptr, scheme, stock_status || 'IN_STOCK', distributor_id || 1]);
     res.json({ success: true, product: result.rows[0] });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// ==========================================
-// ADMIN APIs (रिटेलर्स आणि ऑर्डर्स मॅनेजमेंट)
-// ==========================================
-
+// Get Retailers (Admin)
 app.get('/api/admin/retailers', async (req, res) => {
   const distId = req.query.distributor_id;
   try {
@@ -160,65 +130,58 @@ app.get('/api/admin/retailers', async (req, res) => {
   }
 });
 
+// Approve Retailer
 app.put('/api/admin/retailers/:id/approve', async (req, res) => {
   const { retailer_code, password, status } = req.body;
   try {
-    const result = await pool.query(
-      UPDATE retailers SET retailer_code = $1, password = $2, status = $3 WHERE id = $4 RETURNING *,
-      [retailer_code, password, status || 'APPROVED', req.params.id]
-    );
+    const q = 'UPDATE retailers SET retailer_code = $1, password = $2, status = $3 WHERE id = $4 RETURNING *';
+    const result = await pool.query(q, [retailer_code, password, status || 'APPROVED', req.params.id]);
     res.json({ success: true, retailer: result.rows[0] });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
+// Place Order
 app.post('/api/orders', async (req, res) => {
-  const { retailer_id, items, total_amount, distributor_id } = req.body;
+  const { retailer_id, total_amount, distributor_id } = req.body;
   const order_no = 'ORD-' + Date.now();
   try {
-    const result = await pool.query(
-      `INSERT INTO orders (order_no, retailer_id, total_amount, status, distributor_id)
-       VALUES ($1, $2, $3, 'PENDING', $4) RETURNING *`,
-      [order_no, retailer_id, total_amount, distributor_id || 1]
-    );
+    const q = 'INSERT INTO orders (order_no, retailer_id, total_amount, status, distributor_id) VALUES ($1, $2, $3, $4, $5) RETURNING *';
+    const result = await pool.query(q, [order_no, retailer_id, total_amount, 'PENDING', distributor_id || 1]);
     res.json({ success: true, order: result.rows[0] });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
+// Get Retailer Orders
 app.get('/api/orders/retailer/:retailer_id', async (req, res) => {
   try {
-    const result = await pool.query(
-      SELECT * FROM orders WHERE retailer_id = $1 ORDER BY id DESC,
-      [req.params.retailer_id]
-    );
+    const result = await pool.query('SELECT * FROM orders WHERE retailer_id = $1 ORDER BY id DESC', [req.params.retailer_id]);
     res.json({ success: true, orders: result.rows });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
+// Get Admin Orders
 app.get('/api/admin/orders', async (req, res) => {
   const distId = req.query.distributor_id;
   try {
-    const query = distId
-      ? SELECT o.*, r.store_name, r.mobile FROM orders o LEFT JOIN retailers r ON o.retailer_id = r.id WHERE o.distributor_id = $1 ORDER BY o.id DESC
-      : SELECT o.*, r.store_name, r.mobile FROM orders o LEFT JOIN retailers r ON o.retailer_id = r.id ORDER BY o.id DESC;
-    const result = distId ? await pool.query(query, [distId]) : await pool.query(query);
+    const q1 = 'SELECT o.*, r.store_name, r.mobile FROM orders o LEFT JOIN retailers r ON o.retailer_id = r.id WHERE o.distributor_id = $1 ORDER BY o.id DESC';
+    const q2 = 'SELECT o.*, r.store_name, r.mobile FROM orders o LEFT JOIN retailers r ON o.retailer_id = r.id ORDER BY o.id DESC';
+    const result = distId ? await pool.query(q1, [distId]) : await pool.query(q2);
     res.json({ success: true, orders: result.rows });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
+// Update Order Status
 app.put('/api/admin/orders/:id/status', async (req, res) => {
   try {
-    const result = await pool.query(
-      UPDATE orders SET status = $1 WHERE id = $2 RETURNING *,
-      [req.body.status, req.params.id]
-    );
+    const result = await pool.query('UPDATE orders SET status = $1 WHERE id = $2 RETURNING *', [req.body.status, req.params.id]);
     res.json({ success: true, order: result.rows[0] });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
