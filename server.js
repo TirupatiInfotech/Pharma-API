@@ -187,7 +187,19 @@ app.put('/api/admin/orders/:id/status', async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-
+// Update Order Payment Status
+app.put('/api/admin/orders/:id/payment', async (req, res) => {
+  try {
+    const { payment_status } = req.body;
+    const result = await pool.query(
+      'UPDATE orders SET payment_status = $1 WHERE id = $2 RETURNING *',
+      [payment_status || 'PAID', req.params.id]
+    );
+    res.json({ success: true, order: result.rows[0] });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 const PORT = process.env.PORT || 3000;
 if (require.main === module) {
   app.listen(PORT, () => console.log('Server running on port ' + PORT));
