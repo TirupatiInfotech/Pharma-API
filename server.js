@@ -167,7 +167,7 @@ app.post('/api/orders', async (req, res) => {
     if (Array.isArray(items) && items.length > 0) {
       for (const item of items) {
         await pool.query(
-          'INSERT INTO order_items (order_id, product_id, quantity, price) VALUES ($1, $2, $3, $4)',
+          'INSERT INTO order_items (order_id, product_id, qty, rate) VALUES ($1, $2, $3, $4)',
           [order.id, item.id || null, item.qty || 1, item.ptr || 0]
         );
       }
@@ -198,8 +198,8 @@ app.get('/api/admin/orders', async (req, res) => {
         COALESCE(
           (SELECT json_agg(json_build_object(
             'name', COALESCE(p.name, 'Product'),
-            'qty', oi.quantity,
-            'ptr', oi.price
+            'qty', oi.qty,
+            'ptr', oi.rate
           ))
           FROM order_items oi
           LEFT JOIN products p ON oi.product_id = p.id
